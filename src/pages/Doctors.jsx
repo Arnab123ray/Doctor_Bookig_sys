@@ -23,7 +23,7 @@ function Doctors() {
     <div className="doctors-page">
       <h2>Our Doctors</h2>
       {activeDocs.length ? (
-        <div className="card-grid">
+        <div className="doctor-container">
           {activeDocs.map(doc => (
             <DoctorCard key={doc.id} doctor={doc} />
           ))}

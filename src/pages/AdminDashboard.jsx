@@ -1,9 +1,256 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import API from "../api";
+import { getAppointmentCancellationError } from "../utils/appointmentCancellation";
+import CancellationReasonDialog from "../components/CancellationReasonDialog";
+import { useAppDialog } from "../components/AppDialog";
+
+function getTodayInIndia() {
+  const dateParts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date()).reduce((parts, part) => ({
+    ...parts,
+    [part.type]: part.value,
+  }), {});
+
+  return `${dateParts.year}-${dateParts.month}-${dateParts.day}`;
+}
+
+function DoctorAvailabilityManager({ doctor }) {
+  const { showConfirm } = useAppDialog();
+  const [slots, setSlots] = useState([]);
+  const [form, setForm] = useState({
+    appointment_date: "",
+    appointment_time: "",
+  });
+  const [editingId, setEditingId] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const loadSlots = async () => {
+    setLoading(true);
+
+    try {
+      const response = await fetch(
+        `${API}/doctors/availability.php?doctor_id=${doctor.id}&include_booked=1`,
+        { credentials: "include" }
+      );
+      const data = await response.json();
+
+      if (!data.success) {
+        throw new Error(data.message || "Unable to load schedule.");
+      }
+
+      setSlots(data.slots || []);
+      setError("");
+    } catch (loadError) {
+      console.error("Doctor schedule load error:", loadError);
+      setError(loadError.message || "Unable to load doctor schedule.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadSlots();
+  }, [doctor.id]);
+
+  const resetForm = () => {
+    setForm({
+      appointment_date: "",
+      appointment_time: "",
+    });
+    setEditingId(null);
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+
+    try {
+      const response = await fetch(
+        `${API}/doctors/availability.php`,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({
+            action: editingId ? "update" : "add",
+            id: editingId,
+            doctor_id: doctor.id,
+            ...form,
+          }),
+        }
+      );
+      const data = await response.json();
+
+      if (!data.success) {
+        throw new Error(data.message || "Unable to save schedule.");
+      }
+
+      resetForm();
+      await loadSlots();
+    } catch (saveError) {
+      console.error("Doctor schedule save error:", saveError);
+      setError(saveError.message || "Unable to save doctor schedule.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (slot) => {
+    if (!(await showConfirm("Remove this available appointment time?"))) {
+      return;
+    }
+
+    setError("");
+
+    try {
+      const response = await fetch(
+        `${API}/doctors/availability.php`,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({
+            action: "delete",
+            id: slot.id,
+            doctor_id: doctor.id,
+          }),
+        }
+      );
+      const data = await response.json();
+
+      if (!data.success) {
+        throw new Error(data.message || "Unable to remove schedule.");
+      }
+
+      await loadSlots();
+    } catch (deleteError) {
+      console.error("Doctor schedule delete error:", deleteError);
+      setError(deleteError.message || "Unable to remove schedule.");
+    }
+  };
+
+  const editSlot = (slot) => {
+    setEditingId(slot.id);
+    setForm({
+      appointment_date: slot.appointment_date,
+      appointment_time: slot.appointment_time,
+    });
+    setError("");
+  };
+
+  return (
+    <div className="doctor-schedule">
+      <h4>Available appointment times</h4>
+
+      <form className="doctor-schedule-form" onSubmit={handleSubmit}>
+        <label>
+          Date
+          <input
+            type="date"
+            min={getTodayInIndia()}
+            value={form.appointment_date}
+            onChange={(event) =>
+              setForm((previous) => ({
+                ...previous,
+                appointment_date: event.target.value,
+              }))
+            }
+            required
+          />
+        </label>
+        <label>
+          Time
+          <input
+            type="time"
+            value={form.appointment_time}
+            onChange={(event) =>
+              setForm((previous) => ({
+                ...previous,
+                appointment_time: event.target.value,
+              }))
+            }
+            required
+          />
+        </label>
+        <button type="submit" disabled={saving}>
+          {saving
+            ? "Saving..."
+            : editingId
+            ? "Save time"
+            : "Add time"}
+        </button>
+        {editingId && (
+          <button type="button" onClick={resetForm} disabled={saving}>
+            Stop editing
+          </button>
+        )}
+      </form>
+
+      {error && <p className="doctor-schedule-error">{error}</p>}
+
+      {loading ? (
+        <p>Loading schedule...</p>
+      ) : slots.length === 0 ? (
+        <p>No future appointment times are scheduled.</p>
+      ) : (
+        <ul className="doctor-schedule-list">
+          {slots.map((slot) => (
+            <li key={slot.id}>
+              <span>
+                {slot.appointment_date} at {slot.appointment_time}
+                {Boolean(slot.booked) && " — Booked"}
+              </span>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => editSlot(slot)}
+                  disabled={Boolean(slot.booked)}
+                  title={
+                    slot.booked
+                      ? "A booked appointment's date and time cannot be changed."
+                      : "Edit this available time"
+                  }
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDelete(slot)}
+                  disabled={Boolean(slot.booked)}
+                  title={
+                    slot.booked
+                      ? "A booked appointment's time cannot be removed."
+                      : "Remove this available time"
+                  }
+                >
+                  Remove
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 function AdminDashboard() {
   const navigate = useNavigate();
+  const { showAlert, showConfirm } = useAppDialog();
 
   const [admin, setAdmin] = useState(null);
 
@@ -35,6 +282,8 @@ function AdminDashboard() {
     useState("");
 
   const [updatingId, setUpdatingId] =
+    useState(null);
+  const [appointmentToCancel, setAppointmentToCancel] =
     useState(null);
 
   // ==========================================
@@ -101,16 +350,18 @@ function AdminDashboard() {
           data.appointments || []
         );
       } else {
-        alert(
+        showAlert(
           data.message ||
-            "Unable to load appointments"
+            "Unable to load appointments",
+          "error"
         );
       }
     } catch (error) {
       console.error(error);
 
-      alert(
-        "Cannot connect to PHP server."
+      showAlert(
+        "Cannot connect to PHP server.",
+        "error"
       );
     } finally {
       setLoadingAppointments(false);
@@ -280,10 +531,11 @@ function AdminDashboard() {
       }
 
       if (data.success) {
-        alert(
+        showAlert(
           editingDoctorId
             ? "Doctor updated successfully."
-            : "Doctor added successfully."
+            : "Doctor added successfully.",
+          "success"
         );
 
         resetDoctorForm();
@@ -361,7 +613,7 @@ function AdminDashboard() {
     doctorId,
     doctorName
   ) => {
-    const confirmed = window.confirm(
+    const confirmed = await showConfirm(
       `Are you sure you want to delete ${doctorName}?`
     );
 
@@ -408,13 +660,15 @@ function AdminDashboard() {
           )
         );
 
-        alert(
-          "Doctor deleted successfully."
+        showAlert(
+          "Doctor deleted successfully.",
+          "success"
         );
       } else {
-        alert(
+        showAlert(
           data.message ||
-            "Unable to delete doctor."
+            "Unable to delete doctor.",
+          "error"
         );
       }
     } catch (error) {
@@ -423,8 +677,9 @@ function AdminDashboard() {
         error
       );
 
-      alert(
-        "Cannot connect to PHP server."
+      showAlert(
+        "Cannot connect to PHP server.",
+        "error"
       );
     } finally {
       setUpdatingId(null);
@@ -450,6 +705,7 @@ function AdminDashboard() {
         `${API}/doctors/status.php`,
         {
           method: "POST",
+          credentials: "include",
           headers: {
             "Content-Type":
               "application/json",
@@ -487,9 +743,10 @@ function AdminDashboard() {
           )
         );
       } else {
-        alert(
+        showAlert(
           data.message ||
-            "Unable to update doctor status."
+            "Unable to update doctor status.",
+          "error"
         );
       }
     } catch (error) {
@@ -498,8 +755,9 @@ function AdminDashboard() {
         error
       );
 
-      alert(
-        "Cannot connect to PHP server."
+      showAlert(
+        "Cannot connect to PHP server.",
+        "error"
       );
     } finally {
       setUpdatingId(null);
@@ -511,9 +769,27 @@ function AdminDashboard() {
   // ==========================================
 
   const updateAppointmentStatus = async (
-    id,
-    status
+    appointment,
+    status,
+    cancellationReason = ""
   ) => {
+    const { id } = appointment;
+
+    if (status === "Cancelled" && !cancellationReason) {
+      const cancellationError = getAppointmentCancellationError(
+        appointment.appointment_date,
+        appointment.appointment_time
+      );
+
+      if (cancellationError) {
+        showAlert(cancellationError, "warning");
+        return;
+      }
+
+      setAppointmentToCancel(appointment);
+      return;
+    }
+
     setUpdatingId(id);
 
     try {
@@ -521,6 +797,7 @@ function AdminDashboard() {
         `${API}/appointments/update_status.php`,
         {
           method: "POST",
+          credentials: "include",
           headers: {
             "Content-Type":
               "application/json",
@@ -529,6 +806,7 @@ function AdminDashboard() {
           body: JSON.stringify({
             id,
             status,
+            cancellation_reason: cancellationReason,
           }),
         }
       );
@@ -544,21 +822,31 @@ function AdminDashboard() {
               ? {
                   ...item,
                   status,
+                  cancellation_reason:
+                    data.cancellation_reason || null,
+                  cancelled_by:
+                    data.cancelled_by || null,
+                  cancelled_at:
+                    data.cancelled_at || null,
                 }
               : item
           )
         );
+
+        showAlert("Appointment status updated successfully.", "success");
       } else {
-        alert(
+        showAlert(
           data.message ||
-            "Unable to update appointment."
+            "Unable to update appointment.",
+          "error"
         );
       }
     } catch (error) {
       console.error(error);
 
-      alert(
-        "Cannot connect to PHP server."
+      showAlert(
+        "Cannot connect to PHP server.",
+        "error"
       );
     } finally {
       setUpdatingId(null);
@@ -569,7 +857,24 @@ function AdminDashboard() {
   // LOGOUT
   // ==========================================
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      const response = await fetch(
+        `${API}/auth/admin_logout.php`,
+        {
+          method: "POST",
+          credentials: "include",
+        }
+      );
+      const data = await response.json();
+
+      if (!data.success) {
+        throw new Error(data.message || "Unable to log out.");
+      }
+    } catch (error) {
+      console.error("Admin logout error:", error);
+    }
+
     localStorage.removeItem("admin");
 
     localStorage.removeItem(
@@ -609,6 +914,21 @@ function AdminDashboard() {
 
   return (
     <main className="admin-dashboard">
+
+      <CancellationReasonDialog
+        open={Boolean(appointmentToCancel)}
+        title="Cancel appointment?"
+        onCancel={() => setAppointmentToCancel(null)}
+        onSubmit={(reason) => {
+          const appointment = appointmentToCancel;
+          setAppointmentToCancel(null);
+          updateAppointmentStatus(
+            appointment,
+            "Cancelled",
+            reason
+          );
+        }}
+      />
 
 
       <section className="admin-dashboard-header">
@@ -772,6 +1092,7 @@ function AdminDashboard() {
           <button
             className="refresh-btn"
             onClick={loadAppointments}
+            disabled={loadingAppointments}
           >
             ↻ Refresh
           </button>
@@ -823,6 +1144,7 @@ function AdminDashboard() {
                   <th>Date</th>
                   <th>Time</th>
                   <th>Status</th>
+                  <th>Cancellation</th>
                   <th>Action</th>
                 </tr>
               </thead>
@@ -909,41 +1231,63 @@ function AdminDashboard() {
                       </td>
 
                       <td>
+                        {appointment.status === "Cancelled" ? (
+                          <div className="cancellation-reason">
+                            <strong>
+                              {appointment.cancellation_reason ||
+                                "No reason provided"}
+                            </strong>
+                            <p>
+                              Cancelled by:{" "}
+                              {appointment.cancelled_by || "Unknown"}
+                            </p>
+                            <p>
+                              {appointment.cancelled_at || ""}
+                            </p>
+                          </div>
+                        ) : (
+                          "-"
+                        )}
+                      </td>
 
-                        <select
-                          className="status-select"
-                          value={
+                      <td>
+
+                        <div className="appointment-row-actions">
+                          {["Pending", "Approved"].includes(
                             appointment.status
-                          }
-                          disabled={
-                            updatingId ===
-                            appointment.id
-                          }
-                          onChange={(e) =>
-                            updateAppointmentStatus(
-                              appointment.id,
-                              e.target.value
-                            )
-                          }
-                        >
+                          ) && (
+                            <button
+                              type="button"
+                              className="cancel-btn"
+                              disabled={updatingId === appointment.id}
+                              onClick={() =>
+                                updateAppointmentStatus(
+                                  appointment,
+                                  "Cancelled"
+                                )
+                              }
+                            >
+                              Cancel appointment
+                            </button>
+                          )}
 
-                          <option value="Pending">
-                            Pending
-                          </option>
-
-                          <option value="Approved">
-                            Approved
-                          </option>
-
-                          <option value="Cancelled">
-                            Cancelled
-                          </option>
-
-                          <option value="Completed">
-                            Completed
-                          </option>
-
-                        </select>
+                          <select
+                            className="status-select"
+                            value={appointment.status}
+                            disabled={updatingId === appointment.id}
+                            onChange={(e) =>
+                              updateAppointmentStatus(
+                                appointment,
+                                e.target.value
+                              )
+                            }
+                          >
+                            <option value="Pending">Pending</option>
+                            <option value="Approved">Approved</option>
+                            <option value="Cancelled">Cancelled</option>
+                            <option value="Completed">Completed</option>
+                          </select>
+                        </div>
 
                       </td>
 
@@ -1342,6 +1686,8 @@ function AdminDashboard() {
                     </button>
 
                   </div>
+
+                  <DoctorAvailabilityManager doctor={doctor} />
 
                 </div>
               ))}

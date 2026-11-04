@@ -50,6 +50,7 @@ function AdminLogin() {
         `${API}/auth/admin_login.php`,
         {
           method: "POST",
+          credentials: "include",
           headers: {
             "Content-Type": "application/json",
             Accept: "application/json",

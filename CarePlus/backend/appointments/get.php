@@ -30,6 +30,9 @@ try {
                 a.appointment_time,
                 a.reason,
                 a.status,
+                a.cancellation_reason,
+                a.cancelled_by,
+                a.cancelled_at,
                 a.created_at
             FROM appointments a
 
@@ -62,6 +65,9 @@ try {
                 a.appointment_time,
                 a.reason,
                 a.status,
+                a.cancellation_reason,
+                a.cancelled_by,
+                a.cancelled_at,
                 a.created_at
 
             FROM appointments a

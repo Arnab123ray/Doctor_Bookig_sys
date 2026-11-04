@@ -16,6 +16,9 @@ function Navbar() {
 
   const user = readStoredJson("user");
   const admin = readStoredJson("admin");
+  const isAdminLoggedIn =
+    Boolean(admin) &&
+    localStorage.getItem("isAdminLoggedIn") === "true";
 
   const logoutUser = () => {
     localStorage.removeItem("user");
@@ -46,21 +49,25 @@ function Navbar() {
         {/* NAVIGATION */}
         <div className="nav-links">
 
-          <Link to="/">
-            Home
-          </Link>
+          {!isAdminLoggedIn && (
+            <>
+              <Link to="/">
+                Home
+              </Link>
 
-          <Link to="/doctors">
-            Doctors
-          </Link>
+              <Link to="/doctors">
+                Doctors
+              </Link>
 
-          {user && (
-            <Link to="/appointments">
-              My Appointments
-            </Link>
+              {user && (
+                <Link to="/appointments">
+                  My Appointments
+                </Link>
+              )}
+            </>
           )}
 
-          {admin && (
+          {isAdminLoggedIn && (
             <Link to="/admin-dashboard">
               Admin Dashboard
             </Link>
@@ -71,7 +78,7 @@ function Navbar() {
         {/* RIGHT SIDE */}
         <div className="nav-actions">
 
-          {admin ? (
+          {isAdminLoggedIn ? (
 
             <>
               <span className="welcome-text">

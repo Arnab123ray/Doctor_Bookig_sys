@@ -7,6 +7,7 @@ import {
 import DateTimeBar from "./components/DateTimeBar";
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
+import { AppDialogProvider } from "./components/AppDialog";
 
 import Home from "./pages/Home";
 import Login from "./pages/Login";
@@ -20,58 +21,60 @@ import AdminDashboard from "./pages/AdminDashboard";
 
 function App() {
   return (
-    <BrowserRouter>
-      <DateTimeBar />
+    <AppDialogProvider>
+      <BrowserRouter>
+        <DateTimeBar />
 
-      <Navbar />
+        <Navbar />
 
-      <Routes>
+        <Routes>
 
-        <Route
-          path="/"
-          element={<Home />}
-        />
+          <Route
+            path="/"
+            element={<Home />}
+          />
 
-        <Route
-          path="/login"
-          element={<Login />}
-        />
+          <Route
+            path="/login"
+            element={<Login />}
+          />
 
-        <Route
-          path="/register"
-          element={<Register />}
-        />
+          <Route
+            path="/register"
+            element={<Register />}
+          />
 
-        <Route
-          path="/doctors"
-          element={<Doctors />}
-        />
+          <Route
+            path="/doctors"
+            element={<Doctors />}
+          />
 
-        <Route
-          path="/book/:id"
-          element={<BookAppointment />}
-        />
+          <Route
+            path="/book/:id"
+            element={<BookAppointment />}
+          />
 
-        <Route
-          path="/appointments"
-          element={<MyAppointments />}
-        />
+          <Route
+            path="/appointments"
+            element={<MyAppointments />}
+          />
 
-        <Route
-          path="/admin-login"
-          element={<AdminLogin />}
-        />
+          <Route
+            path="/admin-login"
+            element={<AdminLogin />}
+          />
 
-        <Route
-          path="/admin-dashboard"
-          element={<AdminDashboard />}
-        />
+          <Route
+            path="/admin-dashboard"
+            element={<AdminDashboard />}
+          />
 
-      </Routes>
+        </Routes>
 
-      <Footer />
+        <Footer />
 
-    </BrowserRouter>
+      </BrowserRouter>
+    </AppDialogProvider>
   );
 }
 

@@ -16,36 +16,75 @@ function BookAppointment() {
 
   const [doctor, setDoctor] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [availableSlots, setAvailableSlots] = useState([]);
+  const [loadingSlots, setLoadingSlots] = useState(true);
   const [booking, setBooking] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
   const [form, setForm] = useState({
-    appointment_date: "",
-    appointment_time: "",
+    availability_id: "",
     reason: ""
   });
 
   useEffect(() => {
+    let active = true;
 
-    fetch(`${API}/doctors/get.php?id=${id}`)
-      .then((response) => response.json())
-      .then((data) => {
+    const loadDoctorAndSlots = async () => {
+      try {
+        const response = await fetch(
+          `${API}/doctors/get.php?id=${id}`
+        );
+        const data = await response.json();
 
-        if (data.success && data.doctors.length > 0) {
-          setDoctor(data.doctors[0]);
-        } else {
-          setError("Doctor not found.");
+        if (!data.success || !data.doctors?.length) {
+          if (active) {
+            setError("Doctor not found.");
+          }
+          return;
         }
 
-      })
-      .catch(() => {
-        setError("Unable to load doctor.");
-      })
-      .finally(() => {
-        setLoading(false);
-      });
+        if (!active) return;
 
+        setDoctor(data.doctors[0]);
+        setLoadingSlots(true);
+
+        const slotsResponse = await fetch(
+          `${API}/doctors/availability.php?doctor_id=${id}`
+        );
+        const slotsData = await slotsResponse.json();
+
+        if (!slotsData.success) {
+          throw new Error(
+            slotsData.message || "Unable to load appointment times."
+          );
+        }
+
+        if (active) {
+          setAvailableSlots(
+            (slotsData.slots || []).filter(
+              (slot) => !slot.booked
+            )
+          );
+        }
+      } catch (error) {
+        console.error("Doctor booking details error:", error);
+        if (active) {
+          setError(error.message || "Unable to load doctor.");
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+          setLoadingSlots(false);
+        }
+      }
+    };
+
+    loadDoctorAndSlots();
+
+    return () => {
+      active = false;
+    };
   }, [id]);
 
   const handleChange = (e) => {
@@ -65,12 +104,9 @@ function BookAppointment() {
       return;
     }
 
-    if (
-      !form.appointment_date ||
-      !form.appointment_time
-    ) {
+    if (!form.availability_id) {
       setError(
-        "Please select date and time."
+        "Please select an available appointment time."
       );
       return;
     }
@@ -91,10 +127,7 @@ function BookAppointment() {
           body: JSON.stringify({
             user_id: user.id,
             doctor_id: doctor.id,
-            appointment_date:
-              form.appointment_date,
-            appointment_time:
-              form.appointment_time,
+            availability_id: Number(form.availability_id),
             reason: form.reason
           })
         }
@@ -187,9 +220,7 @@ function BookAppointment() {
 
           <h1>Book Appointment</h1>
 
-          <p>
-            Select your preferred date and time.
-          </p>
+          <p>Select one of the available appointment times.</p>
 
           {error && (
             <div className="error-message">
@@ -206,38 +237,36 @@ function BookAppointment() {
           <form onSubmit={handleSubmit}>
 
             <div className="form-group">
-
-              <label>
-                Appointment Date
+              <label htmlFor="availability_id">
+                Available appointment time
               </label>
-
-              <input
-                type="date"
-                name="appointment_date"
-                value={form.appointment_date}
-                min={
-                  new Date()
-                    .toISOString()
-                    .split("T")[0]
-                }
+              <select
+                id="availability_id"
+                name="availability_id"
+                value={form.availability_id}
                 onChange={handleChange}
-              />
-
-            </div>
-
-            <div className="form-group">
-
-              <label>
-                Appointment Time
-              </label>
-
-              <input
-                type="time"
-                name="appointment_time"
-                value={form.appointment_time}
-                onChange={handleChange}
-              />
-
+                disabled={loadingSlots || availableSlots.length === 0}
+                required
+              >
+                <option value="">
+                  {loadingSlots
+                    ? "Loading available times..."
+                    : availableSlots.length
+                    ? "Choose a date and time"
+                    : "No available times"}
+                </option>
+                {availableSlots.map((slot) => (
+                  <option key={slot.id} value={slot.id}>
+                    {new Date(
+                      `${slot.appointment_date}T${slot.appointment_time}:00+05:30`
+                    ).toLocaleString("en-IN", {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                      timeZone: "Asia/Kolkata",
+                    })}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="form-group">
@@ -259,7 +288,11 @@ function BookAppointment() {
             <button
               type="submit"
               className="book-btn full-btn"
-              disabled={booking}
+              disabled={
+                booking ||
+                loadingSlots ||
+                availableSlots.length === 0
+              }
             >
               {booking
                 ? "Booking..."
